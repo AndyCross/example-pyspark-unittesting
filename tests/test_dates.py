@@ -4,7 +4,8 @@ import importlib.resources as resources
 import unittest
 from datetime import date, datetime
 
-from demo.dates import create_date_dimension, get_iso_weeknumber
+from demo.dates import (create_date_dimension, get_iso_weeknumber,
+                        get_iso_year)
 from pyspark.sql.functions import col
 from pyspark.sql.types import (DateType, IntegerType, StringType, StructField,
                                StructType)
@@ -56,6 +57,29 @@ class ISOCalendarTests(unittest.TestCase):
         result = get_iso_weeknumber('2021-03-27')
         self.assertIsNone(result)
 
+    def test_year_for_week_53(self):
+        """The 1st Jan 2021 is in week 53 of 2020, so ensure the ISO year is recognized as 2020."""
+        dt = date(2021, 1, 1)
+        expected_year = 2020
+
+        result: int = get_iso_year(dt)
+
+        self.assertEqual(result, expected_year)
+
+    def test_year_for_simple_date(self):
+        """Check that the ISO year matches the calendar year away from the year end."""
+        dt = datetime(2021, 3, 27, 12, 10, 52)
+        expected_year = 2021
+
+        result: int = get_iso_year(dt)
+
+        self.assertEqual(result, expected_year)
+
+    def test_year_for_non_date_value(self):
+        """Check that a None value is returned for non-date objects."""
+        result = get_iso_year('2021-03-27')
+        self.assertIsNone(result)
+
 
 class DateDimensionTests(PySparkTestCase):
     """Tests to validate the creation of date dimension data frames."""
@@ -80,7 +104,8 @@ class DateDimensionTests(PySparkTestCase):
             StructField("month_name", StringType()),
             StructField("month_name_short", StringType()),
             StructField("year", IntegerType()),
-            StructField("week_number", IntegerType())
+            StructField("week_number", IntegerType()),
+            StructField("week_year", IntegerType())
         ])
 
     def get_input_file(self, file_name: str) -> str:
@@ -124,3 +149,17 @@ class DateDimensionTests(PySparkTestCase):
         )
 
         self.assertEqual(7, week_53_day_count)
+
+    def test_week53_has_one_year(self):
+        """Confirm that grouping by ISO year and week keeps week 53 together when it crosses over a year."""
+        week_53 = (
+            create_date_dimension(self.spark, datetime(2020, 12, 1), datetime(2021, 1, 31))
+            .filter(col("week_number") == 53)
+            .groupBy("week_year", "week_number")
+            .count()
+            .collect()
+        )
+
+        self.assertEqual(1, len(week_53))
+        self.assertEqual(2020, week_53[0]["week_year"])
+        self.assertEqual(7, week_53[0]["count"])

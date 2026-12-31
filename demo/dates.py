@@ -29,6 +29,28 @@ def get_iso_weeknumber(dt: Union[date, datetime]) -> int:
     return dt.isocalendar()[1]
 
 
+def get_iso_year(dt: Union[date, datetime]) -> int:
+    """Return the ISO year for a given date or datetime.
+
+    This is the year the ISO week belongs to, which is not always the calendar year. The 1st Jan
+    2021 is in week 53 of 2020.
+
+    Parameters
+    ----------
+    dt : Union[date, datetime]
+        Date object to return the ISO year for
+
+    Returns
+    -------
+    int
+        The ISO year
+    """
+    if type(dt) is not datetime and type(dt) is not date:
+        return None
+
+    return dt.isocalendar()[0]
+
+
 @pandas_udf(IntegerType())
 def iso_week_of_year(dt: pd.Series) -> pd.Series:
     """ISO week of the year as part of ISO 8601 standard.
@@ -47,6 +69,26 @@ def iso_week_of_year(dt: pd.Series) -> pd.Series:
         A new series with the same number of records containing the week number for the year
     """
     return dt.apply(lambda x: get_iso_weeknumber(x) if not pd.isnull(x) else pd.NA)
+
+
+@pandas_udf(IntegerType())
+def iso_year(dt: pd.Series) -> pd.Series:
+    """ISO year as part of ISO 8601 standard.
+
+    The year that the ISO week number belongs to. Use this, and not the calendar year, alongside
+    the ISO week number.
+
+    Parameters
+    ----------
+    dt : pd.Series
+        The series containing the date or datetime values
+
+    Returns
+    -------
+    pd.Series
+        A new series with the same number of records containing the ISO year
+    """
+    return dt.apply(lambda x: get_iso_year(x) if not pd.isnull(x) else pd.NA)
 
 
 def create_date_dimension(spark: SparkSession, start: datetime, end: datetime) -> DataFrame:
@@ -111,4 +153,5 @@ def create_date_dimension(spark: SparkSession, start: datetime, end: datetime) -
              .withColumn("month_short_name", date_format("date", "MMM"))
              .withColumn("year", year("date"))
              .withColumn("week_number", iso_week_of_year("date"))
+             .withColumn("week_year", iso_year("date"))
     )
